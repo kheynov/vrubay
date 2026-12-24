@@ -22,5 +22,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "vrubay"
-include(":shared", ":backend")
+include(":core", ":protocol", ":backend")
 if (!providers.gradleProperty("serverOnly").isPresent) include(":tv")

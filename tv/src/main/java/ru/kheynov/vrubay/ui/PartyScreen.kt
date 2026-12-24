@@ -20,6 +20,7 @@ import ru.kheynov.vrubay.protocol.Control
 import ru.kheynov.vrubay.protocol.Item
 import ru.kheynov.vrubay.protocol.Party
 import ru.kheynov.vrubay.domain.PlayerView
+import ru.kheynov.vrubay.domain.PlayerPhase
 import ru.kheynov.vrubay.domain.SEEK_STEP_MS
 
 @Composable
@@ -41,13 +42,13 @@ private fun PlayerSlot(
 
 @Composable
 internal fun PartyScreen(
-    party: Party?, current: PlayerView, online: Boolean, status: String, last: Item?,
+    origin: String, change: () -> Unit, party: Party?, current: PlayerView, online: Boolean, status: String, last: Item?,
     fullscreen: Boolean, setFullscreen: (Boolean) -> Unit, send: (Control, Long) -> Unit,
     placePlayer: (PlayerTransform) -> Unit,
 ) {
     val item = party?.current?.item
     if (!online || party == null || item == null) {
-        Waiting(party, online, status, last) { send(Control.PLAY, 0) }
+        Waiting(origin, change, party, online, status, last) { send(Control.PLAY, 0) }
         return
     }
 
@@ -62,7 +63,7 @@ internal fun PartyScreen(
     val playing = current.playing
     val title = when {
         playing -> "Пауза"
-        current.state == "held" -> "Повторить"
+        current.state == PlayerPhase.HELD -> "Повторить"
         else -> "Продолжить"
     }
     // Keep measuring the same slot while the controls fade, even on a quick reversal.
@@ -83,7 +84,8 @@ internal fun PartyScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     DigitalClock()
-                    Label("${time(current.position)}  /  ${if (current.duration > 0) time(current.duration) else "–:––"}", 14, dim)
+                    if (item.isLive) Label("●  ПРЯМОЙ ЭФИР", 14, mint)
+                    else Label("${time(current.position)}  /  ${if (current.duration > 0) time(current.duration) else "–:––"}", 14, dim)
                 }
                 PlayerSlot(Modifier.weight(1f).fillMaxWidth(), expansion, placePlayer)
                 Label(item.title ?: "YouTube · ${item.videoId}", 18)
@@ -103,12 +105,14 @@ internal fun PartyScreen(
                 Action("play_pause", title, Modifier.widthIn(min = 108.dp).focusRequester(first)) {
                     send(if (playing) Control.PAUSE else Control.PLAY, 0)
                 }
-                Action("restart", "Сначала") { send(Control.SEEK, 0) }
-                Action("seek_back", "−10 с", description = "Перемотать на 10 секунд назад") {
-                    send(Control.SEEK, current.position - SEEK_STEP_MS)
-                }
-                Action("seek_forward", "+10 с", description = "Перемотать на 10 секунд вперёд") {
-                    send(Control.SEEK, current.position + SEEK_STEP_MS)
+                if (!item.isLive) {
+                    Action("restart", "Сначала") { send(Control.SEEK, 0) }
+                    Action("seek_back", "−10 с", description = "Перемотать на 10 секунд назад") {
+                        send(Control.SEEK, current.position - SEEK_STEP_MS)
+                    }
+                    Action("seek_forward", "+10 с", description = "Перемотать на 10 секунд вперёд") {
+                        send(Control.SEEK, current.position + SEEK_STEP_MS)
+                    }
                 }
                 Action("skip", "Следующий клип") { send(Control.SKIP, 0) }
                 Action(
@@ -118,7 +122,7 @@ internal fun PartyScreen(
                 ) { setFullscreen(!fullscreen) }
             }
         }
-        UpNext(party.queue, expansion, hideDetails)
+        UpNext(origin, change, party.queue, expansion, hideDetails)
     }
     BackHandler(enabled = fullscreen) { setFullscreen(false) }
     LaunchedEffect(fullscreen) {

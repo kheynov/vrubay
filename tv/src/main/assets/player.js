@@ -2,9 +2,11 @@
 function createPlayer() {
   let key = '', video = '', generation = 0, player = null
   let state = 'idle', note = '', ready = false, offset = 0, wanted = false
-  let timer, script, events = [], retries = 0
+  let live = false, seekId = ''
+  let script, events = []
 
   function position() {
+    if (live) return 0
     return ready ? Number(player.getCurrentTime()) || 0 : offset
   }
   function report(type) {
@@ -12,7 +14,6 @@ function createPlayer() {
   }
   function detach() {
     ++generation
-    clearTimeout(timer)
     ready = false
     if (player) player.destroy()
     player = null
@@ -20,27 +21,20 @@ function createPlayer() {
   }
   function stop() {
     detach()
+    live = false
+    seekId = ''
     key = video = note = ''
     state = 'idle'
     offset = 0
-    retries = 0
     events = []
     wanted = false
   }
-  function hold(reason) {
+  function hold(reason, notify = true) {
     offset = position()
     detach()
     state = 'held'
     note = reason
-    report('PlayerError')
-    if (wanted && navigator.onLine && retries < 3) {
-      const token = generation
-      const delay = 3000 * 2 ** retries++
-      note += ' · повтор через ' + delay / 1000 + ' с'
-      timer = setTimeout(() => {
-        if (generation === token && wanted) start()
-      }, delay)
-    } else if (wanted && navigator.onLine) note += ' · нажмите «Повторить»'
+    if (notify) report('PlayerError')
   }
   function finish(type) {
     report(type)
@@ -54,9 +48,6 @@ function createPlayer() {
     const token = generation
     state = 'loading'
     note = ''
-    timer = setTimeout(() => {
-      if (token === generation) hold('Нет ответа плеера')
-    }, 25000)
     if (!window.YT || !window.YT.Player) {
       if (script) script.remove()
       window.onYouTubeIframeAPIReady = () => {
@@ -89,25 +80,18 @@ function createPlayer() {
             case 0: finish('Ended'); break
             case 1:
             case 2:
-              clearTimeout(timer)
               wanted = event.data === 1
-              if (wanted) retries = 0
               state = wanted ? 'playing' : 'paused'
               note = ''
               report(wanted ? 'Started' : 'Paused')
               break
             case 3:
               state = 'buffering'
-              clearTimeout(timer)
-              timer = setTimeout(() => {
-                if (generation === token && state === 'buffering') hold('Долгая загрузка')
-              }, 25000)
               break
           }
         },
         onAutoplayBlocked() {
           if (token !== generation) return
-          clearTimeout(timer)
           wanted = false
           state = 'blocked'
           note = 'Нажмите воспроизведение в плеере'
@@ -121,11 +105,12 @@ function createPlayer() {
       }
     })
   }
-  function load(attempt, id, ms, play) {
+  function load(attempt, id, ms, play, isLive = false) {
     stop()
     key = attempt
     video = id
-    offset = ms / 1000
+    live = isLive
+    offset = live ? 0 : ms / 1000
     wanted = play
     if (play) start()
     else {
@@ -133,10 +118,9 @@ function createPlayer() {
       report('Paused')
     }
   }
-  function command(attempt, action, ms) {
+  function command(attempt, action, ms, id = '') {
     if (!key || key !== attempt || state === 'finished') return
     if (action === 'PLAY') {
-      retries = 0
       wanted = true
       if (ready) player.playVideo()
       else if (state !== 'loading') start()
@@ -150,7 +134,8 @@ function createPlayer() {
         note = ''
         report('Paused')
       }
-    } else if (action === 'SEEK') {
+    } else if (action === 'SEEK' && !live) {
+      seekId = id
       offset = Math.max(0, ms / 1000)
       if (ready) player.seekTo(offset, true)
       else report('Position')
@@ -159,16 +144,10 @@ function createPlayer() {
   window.addEventListener('offline', () => {
     if (key && state !== 'finished') hold('Нет сети')
   })
-  window.addEventListener('online', () => {
-    if (key && state === 'held' && wanted) {
-      retries = 0
-      start()
-    }
-  })
   function snapshot() {
-    const duration = ready ? Number(player.getDuration()) || 0 : 0
-    return { key, state, note, durationMs: Math.round(duration * 1000),
+    const duration = ready && !live ? Number(player.getDuration()) || 0 : 0
+    return { key, seekId, state, note, online: navigator.onLine, durationMs: Math.round(duration * 1000),
       positionMs: Math.max(0, Math.round(position() * 1000)), events: events.splice(0) }
   }
-  return { load, command, stop, snapshot }
+  return { load, command, stop, snapshot, hold: () => hold('Нет ответа плеера', false) }
 }

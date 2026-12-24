@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { Position, SeekRequested, Snapshot } from '../src/domain/protocol.ts'
-import { applyEvent, clearSeek, PendingOrder, seekReached } from '../src/domain/party.ts'
+import { applyEvent, clearSeek, PendingOrder } from '../src/domain/party.ts'
 
 const example = JSON.parse(readFileSync(new URL('../../protocol/examples.json', import.meta.url), 'utf8'))
 const initial: Snapshot = example.state.snapshot
@@ -10,7 +10,7 @@ const seek: SeekRequested = example.seek
 const tick: Position = example.position
 
 test('latest accepted seek replaces both phones’ targets before the TV reports progress', () => {
-  const local = { commandId: seek.commandId, fromMs: 17400, targetMs: seek.positionMs }
+  const local = { commandId: seek.commandId, targetMs: seek.positionMs }
   const first = applyEvent({ ...initial, pendingSeek: local }, seek)!
   assert.equal(first.pendingSeek?.targetMs, 90000)
   const second = { ...seek, revision: seek.revision + 1, commandId: 'b', positionMs: 120000 }
@@ -27,7 +27,11 @@ test('latest accepted seek replaces both phones’ targets before the TV reports
   assert.equal(repeated.pendingSeek, latest.pendingSeek)
   const oldTick = applyEvent(repeated, { ...tick, positionMs: 90200 })!
   assert.equal(oldTick.pendingSeek, latest.pendingSeek)
-  const confirmed = applyEvent(oldTick, { ...tick, positionMs: 120350 })!
+  const nearTick = applyEvent(oldTick, { ...tick, positionMs: 120350 })!
+  assert.equal(nearTick.pendingSeek, latest.pendingSeek)
+  const stale = applyEvent(nearTick, { ...tick, type: 'SeekResult', status: 'APPLIED', commandId: 'a' })!
+  assert.equal(stale, nearTick)
+  const confirmed = applyEvent(stale, { ...tick, type: 'SeekResult', status: 'APPLIED', commandId: 'b', positionMs: 120350 })!
   assert.equal(confirmed.pendingSeek, undefined)
   assert.equal(confirmed.party!.current!.positionMs, 120350)
   assert.equal(applyEvent(confirmed, seek), confirmed)
@@ -46,7 +50,7 @@ test('seek intent is scoped to the current session, clip and playback attempt', 
   assert.equal(applyEvent(pending, { type: 'PartyFinished', partyId: seek.partyId, reason: 'IDLE' })!.pendingSeek, undefined)
 })
 
-test('seek timeout restores the most recent TV position, not the pre-seek position', () => {
+test('failed HTTP request restores the most recent TV position, not the pre-seek position', () => {
   const pending = applyEvent(initial, seek)!
   const later = applyEvent(pending, tick)!
   const restored = clearSeek(later, pending.pendingSeek!)!
@@ -65,21 +69,13 @@ test('progress and finish apply only to the same party, item and playback attemp
   assert.equal(applyEvent(prev, { type: 'PartyFinished', partyId: position.partyId, reason: 'IDLE' })?.party, null)
 })
 
-test('seek holds the target through old snapshots and accepts the first matching TV tick', () => {
-  const seek = { fromMs: 13000, targetMs: 124848 }
-  assert.equal(seekReached(seek, 13000), false)
-  assert.equal(seekReached(seek, 14200), false)
-  assert.equal(seekReached(seek, 124848), true)
-  assert.equal(seekReached(seek, 126100), true)
-  assert.equal(seekReached({ fromMs: 13000, targetMs: 12000 }, 13000), false)
-})
-
-test('backward and repeated seeks ignore previous targets and allow slight player rounding', () => {
-  const latest = { fromMs: 90000, targetMs: 30000 }
-  assert.equal(seekReached(latest, 91000), false)
-  assert.equal(seekReached(latest, 60000), false)
-  assert.equal(seekReached(latest, 29980), true)
-  assert.equal(seekReached({ fromMs: 40000, targetMs: 0 }, 0), true)
+test('failed or superseded confirmation clears only its own preview', () => {
+  for (const status of ['FAILED', 'SUPERSEDED'] as const) {
+    const pending = applyEvent(initial, seek)!
+    const result = applyEvent(pending, { ...tick, type: 'SeekResult', status, commandId: seek.commandId })!
+    assert.equal(result.pendingSeek, undefined)
+    assert.equal(result.party!.current!.positionMs, initial.party!.current!.positionMs)
+  }
 })
 
 test('retry after an uncertain response reuses the command id only for one order', () => {

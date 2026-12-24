@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import ru.kheynov.vrubay.protocol.Item
 
 @Composable
-internal fun UpNext(queue: List<Item>, expansion: State<Float>, modifier: Modifier = Modifier) {
+internal fun UpNext(origin: String, change: () -> Unit, queue: List<Item>, expansion: State<Float>, modifier: Modifier = Modifier) {
     // Enter once from the waiting screen. Track changes and queue edits keep this layer alive.
     val entrance = remember { Animatable(0f) }
     LaunchedEffect(Unit) { entrance.animateTo(1f, screenMotion) }
@@ -33,12 +33,16 @@ internal fun UpNext(queue: List<Item>, expansion: State<Float>, modifier: Modifi
                     Cover(next.videoId)
                     Column(Modifier.weight(1f)) {
                         Label(next.title ?: next.videoId, 14, if (i == 0) mint else Color.White)
-                        Label("${i + 1}   ${next.author.emoji}  ${next.author.name}", 12, dim)
+                        val prefix = if (next.isLive) "● LIVE" else "${i + 1}"
+                        Label("$prefix   ${next.author.emoji}  ${next.author.name}", 12, if (next.isLive) mint else dim)
                     }
                 }
             }
         }
-        JoinCode(Modifier.size(134.dp).align(Alignment.CenterHorizontally))
+        JoinCode(origin, Modifier.size(112.dp).align(Alignment.CenterHorizontally))
         Box(Modifier.align(Alignment.CenterHorizontally)) { Label("Добавить с телефона", 13, dim) }
+        if (expansion.value == 0f) {
+            Action("change_server", "Сменить сервер", Modifier.align(Alignment.CenterHorizontally), onClick = change)
+        }
     }
 }

@@ -22,7 +22,7 @@ function controlAt(target: EventTarget) {
 function App() {
   const pressed = useRef<Element | null>(null)
   const room = useParty()
-  const { user, snapshot, live, notice, unreachable } = room
+  const { user, tvOnline, live, notice, unreachable } = room
   const [incoming, setIncoming] = useState(shared)
   const [route, setRoute] = useState(location.hash)
   const owner = user?.role === 'OWNER'
@@ -56,7 +56,7 @@ function App() {
     }}>
     <header>
       <img src="/icon.svg" width="38" height="38" alt="" /><strong>Врубай</strong>
-      {isAndroidChrome(navigator) && <AndroidInstall notice={room.setNotice} />}
+      {window.isSecureContext && isAndroidChrome(navigator) && <AndroidInstall notice={room.setNotice} />}
       {user && <a className="profile" href="#profile" aria-label={'Профиль: ' + user.profile.name}>
         {user.profile.emoji} <span>{user.profile.name}</span></a>}
     </header>
@@ -73,17 +73,17 @@ function App() {
           <ClipPreview id={incoming.link.id} signedIn={false} />
           <p>Войди, чтобы добавить клип.</p>
         </section> : incoming && linkError}
-        <Join room={room} showWelcome={!incoming?.link} />
+        <Join room={room.profile} showWelcome={!incoming?.link} />
       </> : <>
-        <div className="line"><span className={'signal' + (live && snapshot?.tvOnline ? ' on' : '')}>
-          {!live ? 'Подключаемся…' : snapshot?.tvOnline ? 'ТВ в сети' : 'ТВ не в сети'}</span>
+        <div className="line"><span className={'signal' + (live && tvOnline ? ' on' : '')}>
+          {!live ? 'Подключаемся…' : tvOnline ? 'ТВ в сети' : 'ТВ не в сети'}</span>
           {owner && <span>Владелец</span>}
         </div>
         <div hidden={tab !== 'party'}>
-          <PartyPage key={user.profile.id} room={room} shared={incoming} consume={() => setIncoming(null)} />
+          <PartyPage key={user.profile.id} model={room.partyPage} shared={incoming} consume={() => setIncoming(null)} />
         </div>
-        {historyOpen && <HistoryPage room={room} id={route.split('/')[1]} />}
-        {profile && <ProfilePage room={room} key={user.profile.id} />}
+        {historyOpen && <HistoryPage room={room.history} id={route.split('/')[1]} />}
+        {profile && <ProfilePage room={room.profile} key={user.profile.id} />}
         <nav aria-label="Навигация">
           <a href="#party" aria-current={tab === 'party' ? 'page' : undefined}><Icon name="party"/>Вечеринка</a>
           <a href="#history" aria-current={historyOpen ? 'page' : undefined}><Icon name="history"/>История</a>
@@ -98,4 +98,4 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App />)
-if (import.meta.env.PROD && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})
+if (import.meta.env.PROD && window.isSecureContext && 'serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {})

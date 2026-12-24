@@ -21,7 +21,6 @@ const dir = mkdtempSync(join(tmpdir(), 'vrubay-smoke-'))
 const env = {
   ...process.env, VRUBAY_TITLES: 'off',
   VRUBAY_DB: join(dir, 'data/vrubay.sqlite'),
-  VRUBAY_TV_TOKEN: randomBytes(32).toString('hex'),
   VRUBAY_PORT: String(port), VRUBAY_BIND: '127.0.0.1', VRUBAY_ORIGIN: origin,
 }
 delete env.VRUBAY_WEB_ROOT // Test bundled resources, never a developer's dist/ directory.
@@ -44,7 +43,7 @@ async function stop() {
   }
 }
 async function call(path, body, auth = {}) {
-  const res = await fetch(origin + '/api/v1' + path, {
+  const res = await fetch(origin + '/api/v2' + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { ...(!auth.authorization && { origin }), 'content-type': 'application/json', ...auth },
     body: JSON.stringify(body),
@@ -79,7 +78,7 @@ try {
   assert.equal((await fetch(origin + '/migrations/001.sql')).status, 404)
   const guest = session(await call('/sessions/guest', { name: 'Саша', emoji: '🐱' }))
   // No metadata resolver for arbitrary music links, including requests from old tabs.
-  const removed = await fetch(origin + '/api/v1/yandex/resolve', {
+  const removed = await fetch(origin + '/api/v2/yandex/resolve', {
     method: 'POST', headers: { origin, 'content-type': 'application/json', ...guest },
     body: '{}',
   })

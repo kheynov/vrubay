@@ -1,5 +1,5 @@
 export function notifyPlaying(title: string) {
-  if (document.hidden && 'Notification' in window && Notification.permission === 'granted'
+  if (window.isSecureContext && document.hidden && 'Notification' in window && Notification.permission === 'granted'
       && 'serviceWorker' in navigator) {
     void navigator.serviceWorker.getRegistration().then(registration =>
       registration?.showNotification('Играет твой клип', {

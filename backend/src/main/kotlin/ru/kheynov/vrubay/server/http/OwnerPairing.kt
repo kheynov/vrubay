@@ -7,8 +7,6 @@ import io.ktor.server.routing.*
 
 internal fun Route.ownerPairing() {
     get("/pair") {
-        call.response.header("Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
         call.respondText(pairPage, ContentType.Text.Html)
     }
     get("/confirm-owner.js") { call.respondText(pairScript, ContentType.Application.JavaScript) }
@@ -38,11 +36,14 @@ button.onclick = async event => {
   pressed = false
   button.disabled = true
   try {
-    const response = await fetch('/api/v1/pairings/owner/confirm', {
+    const response = await fetch('/api/v2/pairings/owner/confirm', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token})
     })
     if (response.ok) location.replace('/')
-    else message.textContent = 'Ссылка недействительна или истекла.'
+    else if (response.status === 429) {
+      message.textContent = 'Слишком много попыток. Повторите через минуту.'
+      button.disabled = false
+    } else message.textContent = 'Ссылка недействительна или истекла.'
   } catch {
     message.textContent = 'Проверьте связь с сервером.'
     button.disabled = false

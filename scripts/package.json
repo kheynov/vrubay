@@ -1,0 +1,8 @@
+{
+  "name": "vrubay-browser-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright": "1.66.1",
+    "ws": "8.23.3"
+  }
+}
