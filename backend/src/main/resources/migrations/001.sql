@@ -17,6 +17,7 @@ CREATE TABLE parties (
     ended_at INTEGER,
     reason TEXT,
     snapshot TEXT,
+    position_ms INTEGER,
     CHECK ((ended_at IS NULL) = (snapshot IS NOT NULL))
 );
 CREATE UNIQUE INDEX one_active_party ON parties ((1)) WHERE ended_at IS NULL;
@@ -25,12 +26,25 @@ CREATE TABLE receipts (
     actor_id TEXT NOT NULL,
     command_id TEXT NOT NULL,
     fingerprint TEXT NOT NULL,
-    response TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    item_id TEXT,
     PRIMARY KEY (party_id,actor_id,command_id)
 );
 CREATE TABLE results (
     party_id TEXT NOT NULL REFERENCES parties(id),
     item_id TEXT PRIMARY KEY,
-    entry TEXT NOT NULL
+    media TEXT NOT NULL,
+    live INTEGER NOT NULL,
+    title TEXT,
+    author_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    added INTEGER NOT NULL,
+    outcome TEXT NOT NULL,
+    played_at INTEGER NOT NULL
 );
 CREATE INDEX party_results ON results(party_id);
+CREATE TABLE tv_device (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    credential TEXT NOT NULL
+);

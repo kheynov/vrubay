@@ -2,7 +2,7 @@ package ru.kheynov.vrubay.server.data
 
 import ru.kheynov.vrubay.protocol.*
 import ru.kheynov.vrubay.server.application.*
-import ru.kheynov.vrubay.server.domain.reject
+import ru.kheynov.vrubay.core.*
 import java.nio.file.Files
 import java.nio.file.Path
 import java.sql.Connection
@@ -10,7 +10,7 @@ import java.sql.DriverManager
 import java.sql.ResultSet
 
 /** One process owns the room. A separate local CLI only writes short-lived pairing tokens. */
-internal class Database(path: Path) : RoomStore, AutoCloseable {
+internal class Database(path: Path) : Storage, AutoCloseable {
     private val db: Connection
 
     init {
@@ -23,17 +23,15 @@ internal class Database(path: Path) : RoomStore, AutoCloseable {
         }
         transaction {
             val version = rows("PRAGMA user_version") { it.getInt(1) }.single()
-            val latest = 3
-            check(version in 0..latest) { "Unsupported schema version: $version" }
-            for (step in (version + 1)..latest) {
-                val name = step.toString().padStart(3, '0')
-                val migration = checkNotNull(javaClass.getResourceAsStream("/migrations/$name.sql"))
-                migration.bufferedReader().use { reader ->
+            check(version == 0 || version == 200) { "Use a fresh v2 data directory; database version: $version" }
+            if (version == 0) {
+                val schema = checkNotNull(javaClass.getResourceAsStream("/migrations/001.sql"))
+                schema.bufferedReader().use { reader ->
                     reader.readText().split(';').filter(String::isNotBlank).forEach { sql ->
                         db.createStatement().use { it.execute(sql) }
                     }
                 }
-                update("PRAGMA user_version = $step")
+                update("PRAGMA user_version = 200")
             }
         }
     }
@@ -53,12 +51,12 @@ internal class Database(path: Path) : RoomStore, AutoCloseable {
         }
     }
 
-    private fun update(sql: String, vararg args: Any?): Int = db.prepareStatement(sql).use { stmt ->
+    @Synchronized private fun update(sql: String, vararg args: Any?): Int = db.prepareStatement(sql).use { stmt ->
         args.forEachIndexed { index, arg -> stmt.setObject(index + 1, arg) }
         stmt.executeUpdate()
     }
 
-    private fun <T> rows(sql: String, vararg args: Any?, read: (ResultSet) -> T): List<T> =
+    @Synchronized private fun <T> rows(sql: String, vararg args: Any?, read: (ResultSet) -> T): List<T> =
         db.prepareStatement(sql).use { stmt ->
             args.forEachIndexed { index, arg -> stmt.setObject(index + 1, arg) }
             stmt.executeQuery().use { rs -> buildList { while (rs.next()) add(read(rs)) } }
@@ -115,14 +113,11 @@ internal class Database(path: Path) : RoomStore, AutoCloseable {
         update("INSERT OR REPLACE INTO tv_device(id, credential) VALUES (1, ?)", credential)
     }
 
-    override fun load(): Saved? = rows("SELECT snapshot, last_seen, position_ms FROM parties WHERE ended_at IS NULL") {
-        val party = wire.decodeFromString<Party>(it.getString(1))
-        val progress = it.getLong(3)
-        val current = party.current
-        val restored = if (it.wasNull() || current == null) party else {
-            party.copy(current = current.copy(positionMs = progress))
-        }
-        Saved(restored, it.getLong(2))
+    override fun load(): Saved? = rows(
+        "SELECT id,started_at,snapshot,last_seen,position_ms FROM parties WHERE ended_at IS NULL",
+    ) {
+        val progress = it.getLong(5).takeUnless { _ -> it.wasNull() }
+        Saved(restoreParty(it.getString(1), it.getLong(2), it.getString(3), progress), it.getLong(4))
     }.singleOrNull()
 
     // Position ticks must not rewrite the entire queue. A structural write folds in the last tick.
@@ -131,11 +126,12 @@ internal class Database(path: Path) : RoomStore, AutoCloseable {
     }
 
     // The ordered active queue and the playback attempt are committed as one document.
-    override fun save(party: Party, now: Long) {
+    override fun save(party: PartyState, now: Long) {
         update(
             """INSERT INTO parties(id,started_at,snapshot,last_seen) VALUES(?,?,?,?)
-               ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, last_seen=excluded.last_seen, position_ms=NULL""",
-            party.id, party.startedAt, wire.encodeToString(party), now,
+               ON CONFLICT(id) DO UPDATE SET started_at=excluded.started_at, snapshot=excluded.snapshot,
+                 last_seen=excluded.last_seen, position_ms=NULL""",
+            party.id.value, party.startedAt.toEpochMilli(), party.document(), now,
         )
     }
 
@@ -143,22 +139,32 @@ internal class Database(path: Path) : RoomStore, AutoCloseable {
         update("UPDATE parties SET last_seen=? WHERE id=? AND ended_at IS NULL", now, partyId)
     }
 
-    override fun finish(partyId: String, now: Long, reason: String) {
-        update("UPDATE parties SET snapshot=NULL, position_ms=NULL, ended_at=?, reason=? WHERE id=?", now, reason, partyId)
+    override fun lastArchiveTime(): Long? =
+        rows("SELECT ended_at FROM parties WHERE ended_at IS NOT NULL ORDER BY ended_at DESC LIMIT 1") {
+            it.getLong(1)
+        }.singleOrNull()
+
+    override fun clearHistory() {
+        update("DELETE FROM results")
+        // Retain receipts for the permanent queue: a delayed retry must never duplicate an order.
+        update("DELETE FROM receipts WHERE party_id IN (SELECT id FROM parties WHERE ended_at IS NOT NULL)")
+        update("DELETE FROM parties WHERE ended_at IS NOT NULL")
     }
 
-    override fun result(partyId: String, item: Item, outcome: Outcome, now: Long) {
+    override fun result(partyId: String, item: Order, outcome: ResultKind, now: Long) {
+        val row = StoredOrder(item)
         update(
-            "INSERT INTO results(party_id,item_id,entry) VALUES(?,?,?)",
-            partyId, item.id, wire.encodeToString(ResultEntry(item, outcome, now)),
+            """INSERT INTO results(party_id,item_id,media,live,title,author_id,name,emoji,added,outcome,played_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            partyId, row.id, row.media, row.live, row.title, row.author, row.name, row.emoji, row.added, outcome.name, now,
         )
     }
 
     // Group by stable author ID, not display name. Do not fetch whole playlists for the list view.
     override fun history(): List<History> = rows(
         """WITH authors AS (
-             SELECT party_id, json_extract(entry,'$.item.author.id') AS author, count(*) AS clips,
-                    json_extract(entry,'$.item.author.emoji') AS emoji, max(rowid) AS last_item
+             SELECT party_id, author_id AS author, count(*) AS clips,
+                    emoji, max(rowid) AS last_item
              FROM results GROUP BY party_id, author
            )
            SELECT p.id,p.started_at,p.ended_at,p.reason,a.clips,a.emoji
@@ -173,21 +179,26 @@ internal class Database(path: Path) : RoomStore, AutoCloseable {
     }
 
     override fun results(partyId: String): List<ResultEntry> = rows(
-        "SELECT entry FROM results WHERE party_id=? ORDER BY rowid", partyId,
-    ) { wire.decodeFromString(it.getString(1)) }
+        "SELECT item_id,media,live,title,author_id,name,emoji,added,outcome,played_at FROM results WHERE party_id=? ORDER BY rowid",
+        partyId,
+    ) {
+        val order = StoredOrder(it.getString(1), it.getString(2), it.getBoolean(3), it.getString(4),
+            it.getString(5), it.getString(6), it.getString(7), it.getLong(8))
+        ResultEntry(order.restore().dto(), Outcome.valueOf(it.getString(9)), it.getLong(10))
+    }
 
-    override fun receipt(partyId: String, userId: String, key: String, signature: String): Ack? = rows(
-        "SELECT fingerprint,response FROM receipts WHERE party_id=? AND actor_id=? AND command_id=?",
-        partyId, userId, key,
+    override fun receipt(partyId: String, userId: String, key: CommandId, signature: String): Ack? = rows(
+        "SELECT fingerprint,revision,item_id FROM receipts WHERE party_id=? AND actor_id=? AND command_id=?",
+        partyId, userId, key.value,
     ) {
         if (it.getString(1) != signature) reject("command_id_reused", 409)
-        wire.decodeFromString<Ack>(it.getString(2))
+        Ack(partyId, it.getLong(2), it.getString(3))
     }.singleOrNull()
 
-    override fun remember(actorId: String, key: String, signature: String, response: Ack) {
+    override fun remember(actorId: String, key: CommandId, signature: String, response: Ack) {
         update(
-            "INSERT INTO receipts(party_id,actor_id,command_id,fingerprint,response) VALUES(?,?,?,?,?)",
-            response.partyId, actorId, key, signature, wire.encodeToString(response),
+            "INSERT INTO receipts(party_id,actor_id,command_id,fingerprint,revision,item_id) VALUES(?,?,?,?,?,?)",
+            response.partyId, actorId, key.value, signature, response.revision, response.itemId,
         )
     }
 

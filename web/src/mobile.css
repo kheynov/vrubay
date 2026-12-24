@@ -39,13 +39,20 @@ nav svg { width: 23px; height: 23px }
 .playing .caption p,.playing .timecode { color: #e9ebf5 }
 .playing .cover { flex-basis:32%; aspect-ratio:1.12; border-radius:14px; box-shadow:0 6px 22px #09091533 }
 .playing .eyebrow { font-size:12px; text-transform:uppercase; letter-spacing:1.1px; font-weight:750; gap:9px }
+.tv-actions { display:flex; gap:6px; margin:-9px -8px -9px auto }
+.tv-display.cc { font-weight:800; letter-spacing:.03em }
+.tv-display.cc[aria-pressed=true] { color:var(--ink); background:var(--lime) }
+.tv-display.cc:disabled { opacity:.4 }
 .tv-display {
   display:flex; align-items:center; justify-content:center; gap:6px; flex-shrink:0;
-  margin:-9px -8px -9px auto; padding:0 12px; min-height:44px;
+  padding:0 12px; min-width:44px; min-height:44px;
   background:#10111e66; border:1px solid #ffffff24; border-radius:24px;
   font-size:13px; font-weight:650; color:#fff; letter-spacing:normal; text-transform:none;
 }
 .tv-display svg { width:18px; height:18px }
+@media(max-width:440px) {
+  .cc + .tv-display span { display:none }
+}
 @media(max-width:370px) {
   .playing .eyebrow { font-size:11px; letter-spacing:.5px; gap:5px }
   .tv-display { padding-inline:8px; font-size:12px; gap:4px }
@@ -66,6 +73,9 @@ nav svg { width: 23px; height: 23px }
 .scrubber:disabled { opacity:.5; cursor:default }
 .timecode { display:flex; justify-content:space-between; margin-top:-4px; font-size:12px }
 .transport { margin-top:2px; justify-content:space-around }
+.transport.live { justify-content:center; gap:24px; margin-top:16px }
+.live-badge { display:inline-block; margin-right:6px; padding:2px 6px; border-radius:6px;
+  color:#fff; background:#b51e43; font-size:11px; font-weight:800; letter-spacing:.6px; vertical-align:middle }
 .transport button { font-size:16px }
 .transport svg { width:26px; height:26px }
 .input .paste { display:flex; gap:5px; align-items:center; font-size:13px; font-weight:650; color:var(--lime) }

@@ -16,6 +16,8 @@ import java.net.http.HttpResponse
 import java.net.http.WebSocket
 import java.nio.file.Files
 import java.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import ru.kheynov.vrubay.server.http.RequestBudget
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.*
@@ -45,11 +47,12 @@ private class Listener : WebSocket.Listener {
 class ApiTest {
     private val root = Files.createTempDirectory("vrubay-http-")
     private val db = Database(root.resolve("test.sqlite"))
-    private val room = Room(db)
+    private val room = PartyEngine(db)
     private val host = "127.0.0.1"
     private val port = ServerSocket(0, 0, InetAddress.getByName(host)).use { it.localPort }
     private val origin = "http://$host:$port"
-    private val config = Config(origin, secret())
+    private val device = "tv." + "a".repeat(64)
+    private val config = Config(origin)
     private val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build()
     private val lookups = java.util.concurrent.ConcurrentLinkedQueue<String>()
     private val videos = VideoCatalog { id ->
@@ -70,7 +73,7 @@ class ApiTest {
         path: String, data: String? = null, cookie: String? = null,
         token: String? = null, source: String? = origin, method: String = if (data == null) "GET" else "POST",
     ): HttpResponse<String> {
-        val req = HttpRequest.newBuilder(URI("$origin/api/v1$path"))
+        val req = HttpRequest.newBuilder(URI("$origin/api/v2$path"))
             .timeout(Duration.ofSeconds(6)).header("Content-Type", "application/json")
         if (cookie != null) req.header("Cookie", cookie)
         if (token != null) req.header("Authorization", "Bearer $token")
@@ -90,15 +93,74 @@ class ApiTest {
 
     private fun socket(listener: Listener, cookie: String? = null): WebSocket {
         val builder = client.newWebSocketBuilder()
-        if (cookie == null) builder.header("Authorization", "Bearer ${config.tvToken}")
+        if (cookie == null) builder.header("Authorization", "Bearer $device")
         else builder.header("Cookie", cookie).header("Origin", origin)
-        return builder.buildAsync(URI("ws://$host:$port/ws"), listener).get(5, TimeUnit.SECONDS)
+        return builder.buildAsync(URI("ws://$host:$port/ws?version=$PROTOCOL_VERSION"), listener).get(5, TimeUnit.SECONDS)
+    }
+
+    @Test fun browserPolicyUsesConfiguredHostAndKeepsPairingIsolated() {
+        fun page(path: String) = client.send(
+            HttpRequest.newBuilder(URI("$origin$path")).GET().build(), HttpResponse.BodyHandlers.discarding()
+        ).headers()
+        val api = request("/info").headers()
+        assertEquals("nosniff", api.firstValue("X-Content-Type-Options").get())
+        assertEquals("DENY", api.firstValue("X-Frame-Options").get())
+        val policy = api.firstValue("Content-Security-Policy").get()
+        assertTrue("connect-src 'self' ws://$host:$port;" in policy)
+        assertTrue("frame-ancestors 'none'" in policy)
+        assertFalse("unsafe-inline" in policy)
+        val pairing = page("/pair").allValues("Content-Security-Policy").single()
+        assertTrue("form-action 'none'" in pairing)
+        assertFalse("ytimg" in pairing)
+    }
+
+    @Test fun budgetIsPerProfileAndRefillsAsRequestsExpire() {
+        var time = 0L
+        val budget = RequestBudget(2, 10.seconds) { time }
+        budget.take("guest")
+        time = 1.seconds.inWholeNanoseconds
+        budget.take("guest")
+        budget.take("other")
+        assertEquals(429, assertFailsWith<ProblemException> { budget.take("guest") }.status)
+        time = 10.seconds.inWholeNanoseconds
+        budget.take("guest")
+        assertEquals(429, assertFailsWith<ProblemException> { budget.take("guest") }.status)
+    }
+
+    @Test fun profileTextRoundTripsAsDataWithoutAffectingOtherSessions() {
+        val first = guest()
+        val second = guest()
+        val name = "O’Neil & D'Angelo <дуэт>;"
+        val profile = wire.encodeToString(Guest(name, "🎤"))
+        assertEquals(200, request("/sessions/profile", profile, first).statusCode())
+        fun me(cookie: String) = wire.decodeFromString<Identity>(request("/sessions/me", cookie = cookie).body())
+        assertEquals(name, me(first).profile.name)
+        assertEquals("Саша", me(second).profile.name)
+        assertEquals(Role.GUEST, me(first).role)
+    }
+
+    @Test fun probeDisclosesOnlyProtocolAndDoesNotStartPlayback() {
+        val response = request("/info", source = null)
+        assertEquals(200, response.statusCode())
+        assertEquals(ServerInfo("vrubay", 2), wire.decodeFromString<ServerInfo>(response.body()))
+        assertNull(room.current().party!!.current)
+        assertFalse(room.current().tvOnline)
+    }
+
+    @Test fun missingOrWrongSocketVersionCannotConnect() {
+        val cookie = guest()
+        for (query in listOf("", "?version=999")) {
+            val listener = Listener()
+            val ws = client.newWebSocketBuilder().header("Cookie", cookie).header("Origin", origin)
+                .buildAsync(URI("ws://$host:$port/ws$query"), listener).get(5, TimeUnit.SECONDS)
+            try { assertEquals("closed:1002", listener.read()) } finally { ws.abort() }
+        }
     }
 
     @Test fun guestHistoryIsRestrictedToTheActiveParty() {
         val cookie = guest()
-        val id = room.open(television).party!!.id
-        val tv = room.connect(tvSession())
+        val id = room.current().party!!.id
+        val tv = room.connect(room.testTv())
         val recent = "/parties/$id/history"
         assertEquals(401, request(recent).statusCode())
         assertEquals("[]", request(recent, cookie = cookie).body())
@@ -108,13 +170,24 @@ class ApiTest {
         val response = request(recent, cookie = cookie)
         assertEquals(200, response.statusCode())
         assertEquals(Outcome.ENDED, wire.decodeFromString<List<ResultEntry>>(response.body()).single().outcome)
-        val owner = room.pair(db.issuePairing(System.currentTimeMillis()), null).identity
-        room.finish(owner, id, Finish("close", true))
-        room.open(television)
-        assertEquals(409, request(recent, cookie = cookie).statusCode())
+        val owner = room.sessions.pair(db.issuePairing(System.currentTimeMillis()), null).identity
+        assertEquals(409, request("/parties/unknown/history", cookie = cookie).statusCode())
+        assertTrue(request("/parties/$id/finish", "{}", cookie).statusCode() in listOf(404, 405))
         assertEquals(403, request("/history", cookie = cookie).statusCode())
         assertEquals(403, request("/history/$id", cookie = cookie).statusCode())
         assertEquals(1, room.results(owner, id).size)
+    }
+
+    @Test fun previewLimitDoesNotAffectOtherGuestsOrSessionReads() {
+        val path = "/videos/kXYiU_JCYtU/preview"
+        val first = guest()
+        val second = guest()
+        repeat(30) { assertEquals(200, request(path, cookie = first).statusCode()) }
+        val limited = request(path, cookie = first)
+        assertEquals(429, limited.statusCode())
+        assertEquals(Problem("rate_limited"), wire.decodeFromString<Problem>(limited.body()))
+        assertEquals(200, request("/sessions/me", cookie = first).statusCode())
+        assertEquals(200, request(path, cookie = second).statusCode())
     }
 
     @Test fun previewRequiresLoginAndNeverCreatesAnOrder() {
@@ -123,7 +196,7 @@ class ApiTest {
         val cookie = guest()
         assertEquals(400, request("/videos/bad/preview", cookie = cookie).statusCode())
         assertTrue(lookups.isEmpty())
-        val before = room.open(television)
+        val before = room.current()
         repeat(2) {
             val reply = request(path, cookie = cookie)
             assertEquals(200, reply.statusCode())
@@ -135,7 +208,7 @@ class ApiTest {
 
     @Test fun onlyDirectVideoLinksCanEnterTheQueue() {
         val cookie = guest()
-        val before = room.open(television)
+        val before = room.current()
         val order = "/parties/${before.party!!.id}/requests"
         for (link in listOf(
             "https://music.yandex.ru/track/19100109",
@@ -219,7 +292,9 @@ class ApiTest {
     }
 
     private fun openParty(): Snapshot {
-        val open = request("/tv/parties/open", "", token = config.tvToken, source = null)
+        assertEquals(401, request("/tv/parties/open", "", token = secret(), source = null).statusCode())
+        assertEquals(200, request("/tv/pair", "{}", token = device, source = null).statusCode())
+        val open = request("/tv/parties/open", "", token = device, source = null)
         assertEquals(200, open.statusCode(), open.body())
         return wire.decodeFromString<Snapshot>(open.body())
     }
@@ -252,7 +327,7 @@ class ApiTest {
         val tv = socket(tvEvents)
         var browser: WebSocket? = null
         try {
-            // The WebSocket handshake can finish before Room.connect registers the TV.
+            // The WebSocket handshake can finish before PartyEngine.connect registers the TV.
             val online = assertIs<ServerMessage.State>(tvEvents.next())
             assertTrue(online.snapshot.tvOnline)
 

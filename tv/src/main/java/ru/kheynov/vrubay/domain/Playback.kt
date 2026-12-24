@@ -2,21 +2,23 @@ package ru.kheynov.vrubay.domain
 
 import ru.kheynov.vrubay.protocol.*
 
+internal enum class PlayerPhase { IDLE, LOADING, PLAYING, PAUSED, BUFFERING, BLOCKED, HELD, FINISHED }
+
 internal data class PlayerView(
-    val state: String = "idle",
+    val state: PlayerPhase = PlayerPhase.IDLE,
     val position: Long = 0,
     val duration: Long = 0,
     val note: String = "",
 ) {
-    val playing get() = state == "playing" || state == "buffering" || state == "loading"
-    val needsControls get() = state == "blocked" || state == "held"
+    val playing get() = state == PlayerPhase.PLAYING || state == PlayerPhase.BUFFERING || state == PlayerPhase.LOADING
+    val needsControls get() = state == PlayerPhase.BLOCKED || state == PlayerPhase.HELD
 
     fun seekTarget(ms: Long) = ms.coerceIn(0, duration.takeIf { it > 0 } ?: MAX_POSITION_MS)
 
     fun shouldReport(previous: PlayerView, elapsedMs: Long): Boolean =
-        (state == "playing" || state == "paused") &&
+        (state == PlayerPhase.PLAYING || state == PlayerPhase.PAUSED) &&
             (previous.duration != duration ||
-                (previous.position != position && (state == "paused" || elapsedMs >= 1000)))
+                (previous.position != position && (state == PlayerPhase.PAUSED || elapsedMs >= 1000)))
 }
 
 internal const val SEEK_STEP_MS = 10_000L
@@ -26,6 +28,8 @@ internal data class PlayerSnapshot(
     val attemptId: String,
     val view: PlayerView,
     val events: List<PlayerEvent>,
+    val seekId: String? = null,
+    val online: Boolean = true,
 )
 
 internal fun ServerMessage.Load.matches(command: ServerMessage.Command) =

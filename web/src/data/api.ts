@@ -7,7 +7,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, body?: object, removeKey?: string): Promise<T> {
-  const response = await fetch('/api/v1' + path, {
+  const response = await fetch('/api/v2' + path, {
     method: removeKey ? 'DELETE' : body ? 'POST' : 'GET',
     headers: removeKey ? { 'Idempotency-Key': removeKey } : body ? { 'Content-Type': 'application/json' } : {},
     body: body && JSON.stringify(body),
@@ -22,14 +22,17 @@ export async function api<T>(path: string, body?: object, removeKey?: string): P
 }
 
 const errors: Record<string, string> = {
+  rate_limited: 'Слишком много запросов. Подождите немного и повторите.',
   invalid_profile: 'Укажите имя и выберите эмодзи.',
   invalid_link: 'Нужна одна ссылка на видео YouTube или YouTube Music.',
   stale_revision: 'Очередь уже изменилась. Выберите клип ещё раз.',
+  live_not_seekable: 'В прямом эфире перемотка недоступна.',
   stale_item: 'На телевизоре уже другой клип.',
   not_waiting: 'Этого клипа больше нет в очереди.',
   tv_offline: 'Телевизор не в сети.',
+  captions_unavailable: 'Субтитры недоступны для этого видео.',
   display_unavailable: 'Управление экраном ТВ пока недоступно.',
-  party_closed: 'Эта вечеринка уже завершена.',
+  party_closed: 'Очередь изменилась. Обнови страницу.',
   unauthorized: 'Войдите заново.',
   owner_required: 'Нужны права владельца.',
   device_missing: 'Это устройство уже отвязано.',

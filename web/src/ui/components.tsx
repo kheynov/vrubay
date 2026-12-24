@@ -37,7 +37,7 @@ export function Cover({ id, eager = false }: { id: string; eager?: boolean }) {
 export function Caption({ item, mine, extra }: { item: QueueItem; mine?: boolean; extra?: string }) {
   return <div className="caption">
     <a target="_blank" rel="noreferrer" href={videoUrl(item.videoId)}>{titleOf(item)}</a>
-    <p>{item.author.emoji} {item.author.name}{mine && <strong> · Ты</strong>}{extra && ' · ' + extra}</p>
+    <p>{item.isLive && <span className="live-badge">LIVE</span>}{item.author.emoji} {item.author.name}{mine && <strong> · Ты</strong>}{extra && ' · ' + extra}</p>
   </div>
 }
 

@@ -1,6 +1,6 @@
 package ru.kheynov.vrubay.server.data
 
-import ru.kheynov.vrubay.server.application.VideoPreview
+import ru.kheynov.vrubay.protocol.VideoPreview
 import kotlinx.serialization.json.*
 import java.io.IOException
 import java.net.URI

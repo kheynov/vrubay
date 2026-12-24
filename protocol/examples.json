@@ -7,6 +7,7 @@
         "startedAt": 1700000000000,
         "idleSince": null,
         "revision": 4,
+        "queueRevision": 1,
         "current": {
           "item": {
             "id": "item-1",
@@ -17,17 +18,20 @@
               "emoji": "🦊"
             },
             "createdAt": 1700000000100,
-            "title": null
+            "title": null,
+            "isLive": false
           },
           "attemptId": "attempt-1",
           "reported": "PLAYING",
           "desired": "PLAY",
-          "positionMs": 17400
+          "positionMs": 17400,
+          "durationMs": 180000
         },
         "queue": []
       },
       "tvOnline": true,
-      "version": 1
+      "version": 2,
+      "fullscreen": false
     }
   },
   "submit": {

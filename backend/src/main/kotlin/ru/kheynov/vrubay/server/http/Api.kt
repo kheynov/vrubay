@@ -1,9 +1,9 @@
 package ru.kheynov.vrubay.server.http
 
 import ru.kheynov.vrubay.protocol.*
-import ru.kheynov.vrubay.server.application.Room
+import ru.kheynov.vrubay.server.application.PartyEngine
 import ru.kheynov.vrubay.server.application.VideoCatalog
-import ru.kheynov.vrubay.server.domain.ProblemException
+import ru.kheynov.vrubay.server.application.ProblemException
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
 import io.ktor.server.application.*
@@ -17,7 +17,7 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.SerializationException
 import kotlin.time.Duration.Companion.seconds
 
-internal fun Application.api(config: Config, room: Room, videos: VideoCatalog) {
+internal fun Application.api(config: Config, room: PartyEngine, videos: VideoCatalog) {
     install(ContentNegotiation) { json(wire) }
     install(StatusPages) {
         exception<ProblemException> { call, error ->
@@ -53,7 +53,8 @@ internal fun Application.api(config: Config, room: Room, videos: VideoCatalog) {
     routing {
         get("/health") { call.respond(mapOf("status" to "ok")) }
         ownerPairing()
-        route("/api/v1") {
+        route("/api/v2") {
+            get("/info") { call.respond(ServerInfo("vrubay", PROTOCOL_VERSION)) }
             sessionRoutes(config, room)
             partyRoutes(config, room, videos)
         }

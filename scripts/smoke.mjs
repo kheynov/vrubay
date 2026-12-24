@@ -21,7 +21,6 @@ const dir = mkdtempSync(join(tmpdir(), 'vrubay-smoke-'))
 const env = {
   ...process.env, VRUBAY_TITLES: 'off',
   VRUBAY_DB: join(dir, 'data/vrubay.sqlite'),
-  VRUBAY_TV_TOKEN: randomBytes(32).toString('hex'),
   VRUBAY_PORT: String(port), VRUBAY_BIND: '127.0.0.1', VRUBAY_ORIGIN: origin,
 }
 delete env.VRUBAY_WEB_ROOT // Test bundled resources, never a developer's dist/ directory.
@@ -44,7 +43,7 @@ async function stop() {
   }
 }
 async function call(path, body, auth = {}) {
-  const res = await fetch(origin + '/api/v1' + path, {
+  const res = await fetch(origin + '/api/v2' + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: { ...(!auth.authorization && { origin }), 'content-type': 'application/json', ...auth },
     body: JSON.stringify(body),
@@ -79,14 +78,14 @@ try {
   assert.equal((await fetch(origin + '/migrations/001.sql')).status, 404)
   const guest = session(await call('/sessions/guest', { name: 'Саша', emoji: '🐱' }))
   // No metadata resolver for arbitrary music links, including requests from old tabs.
-  const removed = await fetch(origin + '/api/v1/yandex/resolve', {
+  const removed = await fetch(origin + '/api/v2/yandex/resolve', {
     method: 'POST', headers: { origin, 'content-type': 'application/json', ...guest },
     body: '{}',
   })
   assert.ok([404, 405].includes(removed.status))
   const tv = { authorization: 'Bearer tv.' + randomBytes(32).toString('hex') }
   assert.deepEqual(await (await call('/tv/pair', {}, tv)).json(), {})
-  const { party } = await (await call('/tv/parties/open', {}, tv)).json()
+  const { party } = await (await call('/parties/current', undefined, guest)).json()
   const preview = await call('/videos/kXYiU_JCYtU/preview', undefined, guest)
   assert.deepEqual(await preview.json(), { title: null, channel: null })
   assert.equal((await (await call('/parties/current', undefined, guest)).json()).party.queue.length, 0)
@@ -105,10 +104,9 @@ try {
   assert.equal(current.party.queue.length, 1)
   assert.equal(current.party.queue[0].id, ack.itemId)
   assert.deepEqual(await (await call(path, input, guest)).json(), ack)
-  await call('/parties/' + party.id + '/finish', { confirm: true, commandId: 'end' }, owner)
-  const history = await (await call('/history', undefined, owner)).json()
-  assert.equal(history[0].id, party.id)
-  console.log('OK: PWA, SW, /share, preview, automatic TV registration, TV open, guest order, owner pairing, process restart, replay, history')
+  const history = await (await call('/parties/' + party.id + '/history', undefined, owner)).json()
+  assert.deepEqual(history, [])
+  console.log('OK: PWA, SW, /share, preview, automatic TV registration, permanent queue, guest order, owner pairing, process restart, replay, history')
 } finally {
   await stop()
   rmSync(dir, { recursive: true, force: true })

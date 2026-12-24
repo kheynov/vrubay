@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { account } from '../../data/requests.ts'
 import type { OwnerDevice, Profile } from '../../domain/protocol.ts'
-import type { Room } from '../../application/useParty.ts'
+import type { ProfileModel } from '../../application/useParty.ts'
 import { Confirm, Icon, Vinyl, type Confirmation } from '../../ui/components.tsx'
 import { storage } from '../../platform/storage.ts'
-import { useResource } from '../../ui/useResource.tsx'
+import { useDevices } from '../../application/queries.tsx'
 import { isAndroidChrome } from '../../platform/installTarget.ts'
 import { version } from '../../../package.json'
 
@@ -14,7 +13,7 @@ const adjectives = ['Диско','Техно','Космо','Поп','Неон','
 const names = ['Кот','Киви','Панда','Пилот','Енот','Маг','Кактус','Бит','Лис','Кит']
 const pick = (items: string[]) => items[Math.floor(Math.random() * items.length)]
 
-function Editor({ room, current }: { room: Room; current?: Profile }) {
+function Editor({ room, current }: { room: ProfileModel; current?: Profile }) {
   const [name, setName] = useState(current?.name ?? '')
   const [emoji, setEmoji] = useState(current?.emoji ?? avatars[0])
   const [expanded, setExpanded] = useState(false)
@@ -23,11 +22,7 @@ function Editor({ room, current }: { room: Room; current?: Profile }) {
   const unchanged = current && name.trim() === current.name && emoji === current.emoji
   return <form className="card join" onSubmit={event => {
     event.preventDefault()
-    if (name.trim()) void room.run(async () => {
-      await account.save(!!current, name, emoji)
-      if (current) room.setNotice('Профиль обновлён')
-      room.reconnect()
-    })
+    if (name.trim()) room.saveProfile(!!current, name, emoji)
   }}>
     <h2>{current ? 'Имя и аватар' : 'Как тебя зовут?'}</h2>
     <p>Имя и эмодзи увидят в очереди на ТВ.</p>
@@ -50,15 +45,15 @@ function Editor({ room, current }: { room: Room; current?: Profile }) {
   </form>
 }
 
-export function Join({ room, showWelcome }: { room: Room; showWelcome: boolean }) {
+export function Join({ room, showWelcome }: { room: ProfileModel; showWelcome: boolean }) {
   return <>
     {showWelcome && <div className="welcome"><Vinyl /><h1>Музыка<br />на <em>ТВ</em></h1></div>}
     <Editor room={room}/>
   </>
 }
 
-function Devices({ room }: { room: Room }) {
-  const { data: devices, retry, placeholder } = useResource<OwnerDevice[]>(account.devices, room.live)
+function Devices({ room }: { room: ProfileModel }) {
+  const { data: devices, retry, placeholder } = useDevices(room.live)
   const [target, setTarget] = useState<OwnerDevice>()
   return <section className="card">
     <h2>Устройства владельца</h2>
@@ -71,21 +66,17 @@ function Devices({ room }: { room: Room }) {
     </div>)}
     {target && <Confirm close={() => setTarget(undefined)} action={{
       title: 'Отвязать устройство?', label: 'Отвязать', body: target.profile.name + ' потеряет права владельца на этом устройстве.',
-      accept: () => { void room.run(async () => {
-        await account.unpair(target.profile.id)
-        retry()
-        room.setNotice('Устройство отвязано')
-      }) },
+      accept: () => room.unpair(target.profile.id, retry),
     }} />}
   </section>
 }
 
-function InstallInfo({ room }: { room: Room }) {
-  const supported = 'Notification' in window && 'serviceWorker' in navigator
+function InstallInfo({ room }: { room: ProfileModel }) {
+  const supported = window.isSecureContext && 'Notification' in window && 'serviceWorker' in navigator
   const [permission, setPermission] = useState(supported ? Notification.permission : 'denied')
   return <section className="card">
     <h2>Врубай <span>v{version}</span></h2>
-    <p>{isAndroidChrome(navigator) ?
+    <p>{window.isSecureContext && isAndroidChrome(navigator) ?
       'После установки отправляй клипы из YouTube через «Поделиться» → «Врубай».' :
       'Скопируй ссылку из YouTube и вставь её на вкладке «Вечеринка».'}</p>
     {supported && permission === 'default' && <button className="link" onClick={async () => {
@@ -96,7 +87,7 @@ function InstallInfo({ room }: { room: Room }) {
   </section>
 }
 
-export function ProfilePage({ room }: { room: Room }) {
+export function ProfilePage({ room }: { room: ProfileModel }) {
   const [confirm, ask] = useState<Confirmation>()
   const user = room.user!
   const owner = user.role === 'OWNER'
@@ -110,11 +101,10 @@ export function ProfilePage({ room }: { room: Room }) {
       title: owner ? 'Выйти и отвязать устройство?' : 'Выйти из профиля?',
       body: owner ? 'Для возврата прав владельца понадобится новая одноразовая ссылка.' :
         'Клипы останутся в очереди. После выхода ты не сможешь удалять старые заказы.',
-      label: 'Выйти', accept: () => { void room.run(async () => {
-        await account.logout()
+      label: 'Выйти', accept: () => room.logout(() => {
         storage('vrubay.draft.' + user.profile.id, '')
         location.replace('/')
-      }) },
+      }),
     })}>{owner ? 'Выйти и отвязать устройство' : 'Выйти'}</button>
     {confirm && <Confirm action={confirm} close={() => ask(undefined)}/>}
   </section>

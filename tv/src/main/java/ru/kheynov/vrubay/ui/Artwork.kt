@@ -14,7 +14,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import ru.kheynov.vrubay.BuildConfig
 import ru.kheynov.vrubay.data.thumbnail
 
 @Composable
@@ -29,9 +28,9 @@ internal fun Cover(id: String) {
 }
 
 @Composable
-internal fun JoinCode(modifier: Modifier) {
-    val qr = remember {
-        val matrix = QRCodeWriter().encode(BuildConfig.PARTY_URL, BarcodeFormat.QR_CODE, 640, 640)
+internal fun JoinCode(origin: String, modifier: Modifier) {
+    val qr = remember(origin) {
+        val matrix = QRCodeWriter().encode(origin, BarcodeFormat.QR_CODE, 640, 640)
         val pixels = IntArray(640 * 640) { if (matrix[it % 640, it / 640]) -16777216 else -1 }
         Bitmap.createBitmap(pixels, 640, 640, Bitmap.Config.ARGB_8888).asImageBitmap()
     }

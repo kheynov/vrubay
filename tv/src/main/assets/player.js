@@ -2,9 +2,39 @@
 function createPlayer() {
   let key = '', video = '', generation = 0, player = null
   let state = 'idle', note = '', ready = false, offset = 0, wanted = false
-  let timer, script, events = [], retries = 0
+  let live = false, seekId = ''
+  let script, events = []
+  let sample = null
+  let captions = null
+
+  // URL shape is only a hint. isLiveContent can also describe an archived stream.
+  function detectMode() {
+    if (!ready) return
+    let data
+    try { if (player.getVideoData) data = player.getVideoData() } catch (error) { /* Optional iframe metadata. */ }
+    if (data && data.video_id && data.video_id !== video) return
+    let detected = data && data.isLive
+    if (typeof detected !== 'boolean') {
+      // A stream's duration is elapsed airtime. Never classify from zero or a single sample.
+      if (state !== 'playing') return
+      const duration = Number(player.getDuration())
+      const time = Number(player.getCurrentTime())
+      if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(time) || time < 0) return
+      if (!sample || time < sample.time || duration < sample.duration) sample = { duration, time }
+      if (time - sample.time < 10) return
+      const growth = duration - sample.duration
+      sample = { duration, time }
+      if (growth > 0 && growth < 3) return
+      detected = growth >= 3
+    }
+    if (live === detected) return
+    live = detected
+    if (live) { offset = 0; seekId = '' }
+    report(live ? 'Live' : 'OnDemand')
+  }
 
   function position() {
+    if (live) return 0
     return ready ? Number(player.getCurrentTime()) || 0 : offset
   }
   function report(type) {
@@ -12,7 +42,8 @@ function createPlayer() {
   }
   function detach() {
     ++generation
-    clearTimeout(timer)
+    sample = null
+    captions = null
     ready = false
     if (player) player.destroy()
     player = null
@@ -20,27 +51,20 @@ function createPlayer() {
   }
   function stop() {
     detach()
+    live = false
+    seekId = ''
     key = video = note = ''
     state = 'idle'
     offset = 0
-    retries = 0
     events = []
     wanted = false
   }
-  function hold(reason) {
+  function hold(reason, notify = true) {
     offset = position()
     detach()
     state = 'held'
     note = reason
-    report('PlayerError')
-    if (wanted && navigator.onLine && retries < 3) {
-      const token = generation
-      const delay = 3000 * 2 ** retries++
-      note += ' · повтор через ' + delay / 1000 + ' с'
-      timer = setTimeout(() => {
-        if (generation === token && wanted) start()
-      }, delay)
-    } else if (wanted && navigator.onLine) note += ' · нажмите «Повторить»'
+    if (notify) report('PlayerError')
   }
   function finish(type) {
     report(type)
@@ -54,9 +78,6 @@ function createPlayer() {
     const token = generation
     state = 'loading'
     note = ''
-    timer = setTimeout(() => {
-      if (token === generation) hold('Нет ответа плеера')
-    }, 25000)
     if (!window.YT || !window.YT.Player) {
       if (script) script.remove()
       window.onYouTubeIframeAPIReady = () => {
@@ -80,6 +101,8 @@ function createPlayer() {
         onReady(event) {
           if (token !== generation) return
           ready = true
+          captions = captionController(event.target, report)
+          detectMode()
           if (offset > 0) event.target.seekTo(offset, true)
           if (wanted) event.target.playVideo()
         },
@@ -89,25 +112,19 @@ function createPlayer() {
             case 0: finish('Ended'); break
             case 1:
             case 2:
-              clearTimeout(timer)
               wanted = event.data === 1
-              if (wanted) retries = 0
               state = wanted ? 'playing' : 'paused'
+              detectMode()
               note = ''
               report(wanted ? 'Started' : 'Paused')
               break
             case 3:
               state = 'buffering'
-              clearTimeout(timer)
-              timer = setTimeout(() => {
-                if (generation === token && state === 'buffering') hold('Долгая загрузка')
-              }, 25000)
               break
           }
         },
         onAutoplayBlocked() {
           if (token !== generation) return
-          clearTimeout(timer)
           wanted = false
           state = 'blocked'
           note = 'Нажмите воспроизведение в плеере'
@@ -121,11 +138,12 @@ function createPlayer() {
       }
     })
   }
-  function load(attempt, id, ms, play) {
+  function load(attempt, id, ms, play, isLive = false) {
     stop()
     key = attempt
     video = id
-    offset = ms / 1000
+    live = isLive
+    offset = live ? 0 : ms / 1000
     wanted = play
     if (play) start()
     else {
@@ -133,10 +151,11 @@ function createPlayer() {
       report('Paused')
     }
   }
-  function command(attempt, action, ms) {
+  function command(attempt, action, ms, id = '') {
     if (!key || key !== attempt || state === 'finished') return
-    if (action === 'PLAY') {
-      retries = 0
+    if (action === 'CAPTIONS_ON' || action === 'CAPTIONS_OFF') {
+      if (captions) captions.request(action === 'CAPTIONS_ON')
+    } else if (action === 'PLAY') {
       wanted = true
       if (ready) player.playVideo()
       else if (state !== 'loading') start()
@@ -150,7 +169,8 @@ function createPlayer() {
         note = ''
         report('Paused')
       }
-    } else if (action === 'SEEK') {
+    } else if (action === 'SEEK' && !live) {
+      seekId = id
       offset = Math.max(0, ms / 1000)
       if (ready) player.seekTo(offset, true)
       else report('Position')
@@ -159,16 +179,78 @@ function createPlayer() {
   window.addEventListener('offline', () => {
     if (key && state !== 'finished') hold('Нет сети')
   })
-  window.addEventListener('online', () => {
-    if (key && state === 'held' && wanted) {
-      retries = 0
-      start()
-    }
-  })
   function snapshot() {
-    const duration = ready ? Number(player.getDuration()) || 0 : 0
-    return { key, state, note, durationMs: Math.round(duration * 1000),
+    if (captions) captions.poll()
+    detectMode()
+    const duration = ready && !live ? Number(player.getDuration()) || 0 : 0
+    return { key, seekId, state, note, online: navigator.onLine, durationMs: Math.round(duration * 1000),
       positionMs: Math.max(0, Math.round(position() * 1000)), events: events.splice(0) }
   }
-  return { load, command, stop, snapshot }
+  return { load, command, stop, snapshot, hold: () => hold('Нет ответа плеера', false) }
+}
+
+// The iframe exposes caption tracks on some versions only. Poll with the existing
+// player sample: loading a module or changing tracks is asynchronous.
+function captionController(player, report) {
+  if (!player.getOption || !player.setOption) return null
+  let last, preferred, request, failedTrack
+
+  function publish(value) {
+    if (last !== value) {
+      last = value
+      report(value)
+    }
+  }
+
+  function poll() {
+    try {
+      const track = player.getOption('captions', 'track')
+      const enabled = !!(track && track.languageCode)
+      if (enabled) preferred = track
+      const tracks = player.getOption('captions', 'tracklist')
+      if (request && request.enabled !== enabled) {
+        const remaining = request.deadline - Date.now()
+        if (!request.enabled && !request.sent && remaining < 3000 && player.unloadModule) {
+          request.sent = true
+          player.unloadModule('captions')
+          return
+        }
+        if (remaining <= 0) {
+          failedTrack = enabled
+          request = null
+          return publish('CaptionsUnavailable')
+        }
+        if (request.enabled && !request.sent && (preferred || (tracks && tracks.length))) {
+          request.sent = true
+          player.setOption('captions', 'track', preferred || tracks[0])
+        }
+        return
+      }
+      request = null
+      if (failedTrack === enabled) return
+      failedTrack = undefined
+      if (!enabled && Array.isArray(tracks) && !tracks.length && !preferred && !player.loadModule) {
+        return publish('CaptionsUnavailable')
+      }
+      publish(enabled ? 'CaptionsOn' : 'CaptionsOff')
+    } catch (error) {
+      request = null
+      publish('CaptionsUnavailable')
+    }
+  }
+
+  return {
+    poll,
+    request(enabled) {
+      request = { enabled, deadline: Date.now() + 4000, sent: false }
+      try {
+        if (!enabled) player.setOption('captions', 'track', {})
+        else if (player.loadModule) player.loadModule('captions')
+        poll()
+      } catch (error) {
+        request = null
+        publish('CaptionsUnavailable')
+      }
+    },
+  }
 }

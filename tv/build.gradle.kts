@@ -1,24 +1,7 @@
-import java.net.URI
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
-
-// Only the public origin belongs in the TV app. A command-line override wins.
-val partyUrl = (providers.gradleProperty("partyUrl").orNull
-    ?: rootProject.file(".env").takeIf { it.isFile }?.useLines { lines ->
-        lines.firstOrNull { it.startsWith("VRUBAY_ORIGIN=") }?.substringAfter('=')
-    }
-    ?: "https://music.example.com").trim().trim('"', '\'').trimEnd('/')
-run {
-    val uri = URI(partyUrl)
-    require(uri.scheme == "https" && uri.host != null && uri.userInfo == null &&
-        uri.query == null && uri.fragment == null && uri.path in listOf("", "/")) {
-        "partyUrl: expected HTTPS origin without credentials, path or query"
-    }
-}
-
 
 android {
     namespace = "ru.kheynov.vrubay"
@@ -27,13 +10,34 @@ android {
         applicationId = "ru.kheynov.vrubay"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
-        buildConfigField("String", "PARTY_URL", "\"$partyUrl\"")
+        versionCode = 5
+        versionName = "2.0.0"
+    }
+    buildTypes {
+        release {
+            isDebuggable = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+        create("benchmark") {
+            initWith(getByName("release"))
+            // Keep the installed app's identity and data when switching from debug.
+            signingConfig = signingConfigs.getByName("debug")
+            isProfileable = true
+            matchingFallbacks += "release"
+        }
+        if (providers.gradleProperty("recordProfile").isPresent) {
+            // Capture ART rules against original names, before R8 rewrites them.
+            create("record") {
+                initWith(getByName("benchmark"))
+                isMinifyEnabled = false
+                isShrinkResources = false
+            }
+        }
     }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -42,8 +46,12 @@ android {
 }
 
 dependencies {
-    implementation(project(":shared"))
+    implementation(project(":protocol"))
     implementation(libs.okhttp)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.lifecycle.compose)
+    implementation(libs.androidx.lifecycle.viewmodel)
+    testImplementation(libs.kotlinx.coroutines.test)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.foundation)

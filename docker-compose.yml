@@ -4,9 +4,8 @@ services:
     user: "${VRUBAY_UID:-1000}:${VRUBAY_GID:-1000}"
     environment:
       VRUBAY_ORIGIN: "${VRUBAY_ORIGIN:?Set VRUBAY_ORIGIN in .env}"
-      VRUBAY_TV_TOKEN: "${VRUBAY_TV_TOKEN:?Set VRUBAY_TV_TOKEN in .env}"
     ports:
-      - "127.0.0.1:${VRUBAY_PORT:-8080}:8080"
+      - "${VRUBAY_PUBLISH_IP:-127.0.0.1}:${VRUBAY_PORT:-8080}:8080"
     volumes:
       - type: bind
         source: ./vrubay.jar
@@ -15,7 +14,7 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: ./data
+        source: ./data-v2
         target: /data
         bind:
           create_host_path: false
@@ -25,7 +24,7 @@ services:
         - >-
           curl -fsS --noproxy '*' --max-time 4
           -H "Host: $${VRUBAY_ORIGIN#*://}"
-          "http://127.0.0.1:$${VRUBAY_PORT:-8080}/health"
+          "http://127.0.0.1:8080/health"
           | grep -Fxq '{"status":"ok"}'
       interval: 30s
       timeout: 5s
@@ -33,5 +32,7 @@ services:
       start_period: 20s
     restart: unless-stopped
     init: true
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
