@@ -1,0 +1,53 @@
+{
+  "state": {
+    "type": "PartySnapshot",
+    "snapshot": {
+      "party": {
+        "id": "party-A",
+        "startedAt": 1700000000000,
+        "idleSince": null,
+        "revision": 4,
+        "current": {
+          "item": {
+            "id": "item-1",
+            "videoId": "kXYiU_JCYtU",
+            "author": {
+              "id": "guest-a",
+              "name": "Аня",
+              "emoji": "🦊"
+            },
+            "createdAt": 1700000000100,
+            "title": null
+          },
+          "attemptId": "attempt-1",
+          "reported": "PLAYING",
+          "desired": "PLAY",
+          "positionMs": 17400
+        },
+        "queue": []
+      },
+      "tvOnline": true,
+      "version": 1
+    }
+  },
+  "submit": {
+    "commandId": "guest-a-1",
+    "url": "https://youtu.be/kXYiU_JCYtU"
+  },
+  "seek": {
+    "type": "SeekRequested",
+    "partyId": "party-A",
+    "itemId": "item-1",
+    "attemptId": "attempt-1",
+    "commandId": "guest-a-2",
+    "positionMs": 90000,
+    "revision": 5
+  },
+  "position": {
+    "type": "Position",
+    "partyId": "party-A",
+    "itemId": "item-1",
+    "attemptId": "attempt-1",
+    "positionMs": 18400
+  }
+}

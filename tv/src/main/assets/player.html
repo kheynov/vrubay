@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <style>
+    html,body,#mount,iframe { width:100%;height:100%;border:0;margin:0;background:#080911;display:block }
+    #mount:empty {
+      display:grid;place-items:center;
+      background:radial-gradient(ellipse at 60% 100%,#2d3158,#131523 74%);
+    }
+    #mount:empty::before {
+      content:"Врубай";color:#c6ff6a;font:600 5vw sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <div id="mount"></div>
+  <script>/* player.js */</script>
+  <script>window.vrubay = createPlayer();</script>
+</body>
+</html>

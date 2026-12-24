@@ -1,0 +1,37 @@
+# Local configuration and credentials
+.env*
+!/.env.example
+local.properties
+key.properties
+*.keystore
+*.jks
+*.pem
+*.key
+.npmrc
+
+# IDEs and generated files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+*.log
+.gradle/
+.kotlin/
+build/
+node_modules/
+web/dist/
+*.apk
+*.aab
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+*.jar.new
+*.tar.gz
+*.zip
+
+# Runtime data and backups
+/data/
+/backend/data/
+*.sqlite*
+*.db
+*.db-shm
+*.db-wal

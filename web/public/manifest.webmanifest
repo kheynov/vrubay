@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Врубай",
+  "short_name": "Врубай",
+  "description": "Добавляйте клипы по ссылкам YouTube и YouTube Music и управляйте очередью на ТВ.",
+  "lang": "ru",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "related_applications": [
+    {"platform":"webapp","url":"/manifest.webmanifest"}
+  ],
+  "background_color": "#10111e",
+  "theme_color": "#10111e",
+  "icons": [
+    {"src":"/icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"/icon-512.png","sizes":"512x512","type":"image/png"}
+  ],
+  "share_target": {
+    "action": "/share",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {"title":"title","text":"text","url":"url"}
+  }
+}
