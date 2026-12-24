@@ -1,10 +1,10 @@
+import { newCommandId } from '../platform/commandId.ts'
 import type { GuestEvent, Snapshot } from './protocol.ts'
 
-type SeekRange = { fromMs: number; targetMs: number }
-export type PendingSeek = SeekRange & { commandId: string }
+export type PendingSeek = { commandId: string; targetMs: number }
 export type LiveSnapshot = Snapshot & { pendingSeek?: PendingSeek }
 
-// A timeout or failed POST only owns the exact request that started it.
+// A failed POST only owns the exact request that started it.
 export function clearSeek(state: LiveSnapshot | null, request: PendingSeek): LiveSnapshot | null {
   return state?.pendingSeek === request ? { ...state, pendingSeek: undefined } : state
 }
@@ -12,9 +12,9 @@ export function clearSeek(state: LiveSnapshot | null, request: PendingSeek): Liv
 function withProgress(previous: LiveSnapshot | null, next: LiveSnapshot): LiveSnapshot {
   const pending = previous?.pendingSeek
   const current = next.party?.current
-  if (!pending || !current || !next.tvOnline || current.reported === 'BLOCKED' ||
+  if (!pending || !current || current.item.isLive || !next.tvOnline || current.reported === 'BLOCKED' ||
       previous.party?.id !== next.party?.id || previous.party?.current?.attemptId !== current.attemptId ||
-      previous.party.current.item.id !== current.item.id || seekReached(pending, current.positionMs)) {
+      previous.party.current.item.id !== current.item.id) {
     return next
   }
   return { ...next, pendingSeek: pending }
@@ -28,11 +28,8 @@ export function applyEvent(previous: LiveSnapshot | null, event: GuestEvent): Li
     return withProgress(previous, event.snapshot)
   }
   if (!previous || !party) return previous
-  if (event.type === 'PartyFinished' && event.partyId === party.id) {
-    return { ...previous, party: null, pendingSeek: undefined }
-  }
   const current = party.current
-  if ((event.type !== 'Position' && event.type !== 'SeekRequested') || event.partyId !== party.id ||
+  if ((event.type !== 'Position' && event.type !== 'SeekRequested' && event.type !== 'SeekResult') || event.partyId !== party.id ||
       !current || current.item.id !== event.itemId || current.attemptId !== event.attemptId) return previous
 
   if (event.type === 'SeekRequested') {
@@ -41,8 +38,14 @@ export function applyEvent(previous: LiveSnapshot | null, event: GuestEvent): Li
     return {
       ...previous,
       party: { ...party, revision: event.revision },
-      pendingSeek: { commandId: event.commandId, fromMs: current.positionMs, targetMs: event.positionMs },
+      pendingSeek: { commandId: event.commandId, targetMs: event.positionMs },
     }
+  }
+
+  if (event.type === 'SeekResult') {
+    if (previous.pendingSeek?.commandId !== event.commandId) return previous
+    const positionMs = event.status === 'APPLIED' ? event.positionMs : current.positionMs
+    return { ...previous, pendingSeek: undefined, party: { ...party, current: { ...current, positionMs } } }
   }
 
   return withProgress(previous, {
@@ -51,18 +54,11 @@ export function applyEvent(previous: LiveSnapshot | null, event: GuestEvent): Li
   })
 }
 
-// A successful POST only queues the command. The TV can report the same position
-// in a snapshot, then send its first post-seek tick a second into playback.
-export function seekReached({ fromMs, targetMs }: SeekRange, reportedMs: number) {
-  const offset = reportedMs - targetMs
-  return reportedMs !== fromMs && offset >= -250 && offset <= 2000
-}
-
 export class PendingOrder {
   private last?: { party: string; url: string; commandId: string }
   forLink(party: string, url: string) {
     if (this.last?.party !== party || this.last.url !== url) {
-      this.last = { party, url, commandId: crypto.randomUUID() }
+      this.last = { party, url, commandId: newCommandId() }
     }
     return { commandId: this.last.commandId, url }
   }

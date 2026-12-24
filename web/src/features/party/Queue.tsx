@@ -1,23 +1,21 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { partyApi } from '../../data/requests.ts'
 import type { Party, QueueEdit } from '../../domain/protocol.ts'
-import type { Room } from '../../application/useParty.ts'
+import type { PartyPageModel } from '../../application/useParty.ts'
 import { Caption, Confirm, Cover, Icon, Sheet, type Confirmation } from '../../ui/components.tsx'
 import { titleOf } from '../../domain/video.ts'
 
 type Drag = { from: number; to: number; revision: number; y: number; top: number; id: string }
 
-export function Queue({ room, party }: { room: Room; party: Party }) {
+export function Queue({ room, party }: { room: PartyPageModel['queue']; party: Party }) {
   const [menu, setMenu] = useState('')
   const [confirm, ask] = useState<Confirmation>()
   const [drag, setDrag] = useState<Drag>()
   const list = useRef<HTMLOListElement>(null)
   const positions = useRef(new Map<string, number>())
-  const owner = room.user!.role === 'OWNER'
   const queue = party.queue
   const index = queue.findIndex(item => item.id === menu)
   const selected = queue[index]
-  const disabled = !room.live || room.busy
+  const disabled = room.disabled
 
   useLayoutEffect(() => {
     const next = new Map<string, number>()
@@ -32,16 +30,14 @@ export function Queue({ room, party }: { room: Room; party: Party }) {
     }
     positions.current = next
   }, [queue])
-  useLayoutEffect(() => { setDrag(undefined) }, [party.revision, disabled])
+  useLayoutEffect(() => { setDrag(undefined) }, [party.queueRevision, disabled])
   useLayoutEffect(() => {
     if (menu && !selected) { setMenu(''); ask(undefined) }
   }, [menu, selected])
 
   function edit(action: QueueEdit, itemId?: string, index?: number) {
     setMenu('')
-    void room.run(async () => {
-      await partyApi.edit(party, action, itemId, index)
-    })
+    room.edit(party, action, itemId, index)
   }
   function move(e: PointerEvent<HTMLButtonElement>) {
     if (!drag || !e.currentTarget.hasPointerCapture(e.pointerId)) return
@@ -59,20 +55,17 @@ export function Queue({ room, party }: { room: Room; party: Party }) {
     setDrag({ ...drag, y: y + window.scrollY, to })
   }
   function drop() {
-    if (drag && drag.from !== drag.to && drag.revision === party.revision && !disabled) edit('MOVE', drag.id, drag.to)
+    if (drag && drag.from !== drag.to && drag.revision === party.queueRevision && !disabled) edit('MOVE', drag.id, drag.to)
     setDrag(undefined)
   }
   function remove() {
     setMenu('')
-    void room.run(async () => {
-      await partyApi.remove(party.id, selected.id)
-      room.setNotice('Заказ удалён')
-    })
+    room.remove(party.id, selected.id)
   }
 
   return <section className="queue">
     <div className="row"><h2>Очередь <span>{queue.length}</span></h2>
-      {owner && queue.length > 0 && <button className="link" disabled={disabled} onClick={() => ask({
+      {queue.length > 0 && <button className="link" disabled={disabled} onClick={() => ask({
         title: 'Очистить очередь?', body: 'Все ожидающие клипы будут удалены. Текущее видео продолжит играть.',
         label: 'Очистить', accept: () => edit('CLEAR'),
       })}>Очистить</button>}</div>
@@ -85,21 +78,21 @@ export function Queue({ room, party }: { room: Room; party: Party }) {
         className={[mine && 'mine', active && 'moving', target && (drag.to < drag.from ? 'before' : 'after')].filter(Boolean).join(' ')}
         style={active ? { transform: 'translateY(' + (drag.y - drag.top) + 'px)' } : undefined}>
         <div className="row">
-          {owner && queue.length > 1 ?
+          {queue.length > 1 ?
             <button disabled={disabled} className="grip" aria-label={'Переместить клип ' + (i + 1)}
               onPointerDown={e => {
                 if (!e.isPrimary || e.button !== 0) return
                 e.currentTarget.setPointerCapture(e.pointerId)
                 const top = e.clientY + window.scrollY
-                setDrag({ from: i, to: i, top, y: top, revision: party.revision, id: item.id })
+                setDrag({ from: i, to: i, top, y: top, revision: party.queueRevision, id: item.id })
               }} onPointerMove={move} onPointerUp={drop} onPointerCancel={() => setDrag(undefined)}
               onLostPointerCapture={() => setDrag(undefined)}
               onClick={e => { if (!e.detail) setMenu(item.id) }}><Icon name="drag"/></button> : <small>{i + 1}</small>}
           <Cover id={item.videoId} /><Caption item={item} mine={mine} />
-          {(owner || mine) && <button className="more" aria-label="Действия с клипом" aria-expanded={menu === item.id}
-            onClick={() => setMenu(item.id)}><Icon name="more" /></button>}
+          <button className="more" aria-label="Действия с клипом" aria-expanded={menu === item.id}
+            onClick={() => setMenu(item.id)}><Icon name="more" /></button>
           <button type="button" className="play-now" aria-label={'Играть сейчас: ' + titleOf(item)}
-            disabled={disabled || !room.snapshot?.tvOnline || !party.current || !!drag}
+            disabled={disabled || !room.tvOnline || !party.current || !!drag}
             onClick={() => edit('NOW', item.id)}>
             <Icon name="play" /><span>Играть сейчас</span>
           </button>
@@ -109,22 +102,14 @@ export function Queue({ room, party }: { room: Room; party: Party }) {
     {selected && !confirm && <Sheet title="Действия с клипом" close={() => setMenu('')}>
       <div className="row selected"><Cover id={selected.videoId}/><Caption item={selected}/></div>
       <fieldset className="options" disabled={disabled}>
-        {owner && <>
-          {index > 0 && <button onClick={() => edit('NEXT', selected.id)}>Следующим</button>}
-          {index > 0 && <button onClick={() => edit('MOVE', selected.id, index - 1)}>Выше</button>}
-          {index + 1 < queue.length && <button onClick={() => edit('MOVE', selected.id, index + 1)}>Ниже</button>}
-        </>}
+        {index > 0 && <button onClick={() => edit('NEXT', selected.id)}>Следующим</button>}
+        {index > 0 && <button onClick={() => edit('MOVE', selected.id, index - 1)}>Выше</button>}
+        {index + 1 < queue.length && <button onClick={() => edit('MOVE', selected.id, index + 1)}>Ниже</button>}
         <button className="danger" onClick={() => ask({
           title: 'Убрать из очереди?', body: titleOf(selected), label: 'Убрать', accept: remove,
         })}>Убрать</button>
       </fieldset>
     </Sheet>}
-    {owner && <button className="link danger" disabled={disabled} onClick={() => ask({
-      title: 'Завершить вечеринку?', body: 'Воспроизведение остановится. Заказы останутся в истории.',
-      label: 'Завершить', accept: () => { void room.run(async () => {
-        await partyApi.finish(party.id)
-      }) },
-    })}>Завершить вечеринку</button>}
     {confirm && <Confirm action={confirm} close={() => { ask(undefined); setMenu('') }} />}
   </section>
 }

@@ -1,4 +1,4 @@
-// Never cache a party, pairing token or shared URL. Only a network error gets the offline screen.
+// Never cache a party or shared URL. Only a network error gets the offline screen.
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate') return
   event.respondWith(fetch(event.request).catch(() => new Response(

@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from '../domain/protocol.ts'
 import { api, ApiError } from './api.ts'
 import type { GuestEvent, Identity } from '../domain/protocol.ts'
 
@@ -31,15 +32,21 @@ export function subscribe({
       const me = await api<Identity>('/sessions/me')
       if (closed) return
       onIdentity(me)
-      const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws')
+      const ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws?version=' + PROTOCOL_VERSION)
       socket = ws
-      ws.onclose = retry
+      ws.onclose = ({ code, reason }) => {
+        if (closed) return
+        if (code === 1002 && reason === 'protocol_version') {
+          setLive(false)
+          onVersionMismatch()
+        } else retry()
+      }
       ws.onmessage = ({ data }) => {
         if (closed) return
         let event: GuestEvent
         try { event = JSON.parse(data) } catch { ws.close(); return }
         if (event.type === 'PartySnapshot') {
-          if (event.snapshot.version !== 1) {
+          if (event.snapshot.version !== PROTOCOL_VERSION) {
             onVersionMismatch()
             ws.onclose = null
             setLive(false)

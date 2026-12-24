@@ -11,7 +11,7 @@ test('direct videos: one identifier, ignore sharing tokens and playlist context'
   const clean = 'https://www.youtube.com/watch?v=' + id
   for (const raw of [youtube + '?si=test', clean + '&list=LL', 'https://m.youtube.com/shorts/' + id,
     'https://music.youtube.com/watch?v=' + id]) {
-    assert.deepEqual(parseLink(raw), { source: 'youtube', id, url: clean })
+    assert.deepEqual(parseLink(raw), { source: 'youtube', id, isLive: false, url: clean })
   }
 })
 test('reject unsupported services in pasted and shared links', () => {
@@ -64,5 +64,18 @@ test('manifest maps share inputs to a non-mutating route with two install icons'
     const raw = readFileSync(new URL('../public' + icon.src, import.meta.url))
     assert.equal(raw.readUInt32BE(16), size)
     assert.equal(raw.readUInt32BE(20), size)
+  }
+})
+
+test('live links preserve their mode when shared alongside a regular link to the same ID', () => {
+  const url = 'https://www.youtube.com/live/' + id
+  for (const raw of [url, 'https://m.youtube.com/live/' + id + '/?si=test']) {
+    assert.deepEqual(parseLink(raw), { source: 'youtube', id, isLive: true, url })
+    assert.equal(share({ url: raw, text: youtube }).link?.url, url)
+    assert.equal(share({ url: youtube, text: raw }).link?.url, url)
+  }
+  for (const raw of [url + '/x', 'https://youtube.com/@channel/live', 'https://youtube.com/live/short',
+    'https://youtube.com.example.org/live/' + id, 'https://rutube.ru/live/' + id]) {
+    assert.equal(parseLink(raw), null)
   }
 })

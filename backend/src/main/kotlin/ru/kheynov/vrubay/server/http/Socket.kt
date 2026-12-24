@@ -1,14 +1,18 @@
 package ru.kheynov.vrubay.server.http
 
 import ru.kheynov.vrubay.protocol.*
-import ru.kheynov.vrubay.server.application.Room
-import ru.kheynov.vrubay.server.domain.ProblemException
+import ru.kheynov.vrubay.server.application.PartyEngine
+import ru.kheynov.vrubay.server.application.ProblemException
 import io.ktor.server.websocket.*
 import io.ktor.websocket.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.SerializationException
 
-internal suspend fun DefaultWebSocketServerSession.sync(config: Config, room: Room) {
+internal suspend fun DefaultWebSocketServerSession.sync(config: Config, room: PartyEngine) {
+    if (call.request.queryParameters["version"] != PROTOCOL_VERSION.toString()) {
+        close(CloseReason(CloseReason.Codes.PROTOCOL_ERROR, "protocol_version"))
+        return
+    }
     val peer = try {
         val session = call.actor(config, room)
         withContext(NonCancellable + Dispatchers.IO) { room.connect(session) }
@@ -18,7 +22,9 @@ internal suspend fun DefaultWebSocketServerSession.sync(config: Config, room: Ro
     }
     val writer = launch {
         try {
-            for (event in peer.outgoing) send(Frame.Text(wire.encodeToString<ServerMessage>(event)))
+            for (event in peer.outgoing) {
+                send(Frame.Text(wire.encodeToString<ServerMessage>(event)))
+            }
         } finally {
             close(CloseReason(CloseReason.Codes.NORMAL, "session ended"))
         }

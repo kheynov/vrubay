@@ -12,7 +12,8 @@ kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.J
 application { mainClass.set("ru.kheynov.vrubay.server.MainKt") }
 
 dependencies {
-    implementation(project(":shared"))
+    implementation(project(":core"))
+    implementation(project(":protocol"))
     implementation(libs.bundles.ktor.server)
     implementation(libs.sqlite.jdbc)
     runtimeOnly(libs.slf4j.simple)

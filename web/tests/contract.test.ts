@@ -10,7 +10,7 @@ test('Kotlin / TypeScript: one order has matching IDs across URL, snapshot and p
   const tick: Position = example.position
   const request: AddRequest = example.submit
   assert.equal(state.type, 'PartySnapshot')
-  assert.equal(state.snapshot.version, 1)
+  assert.equal(state.snapshot.version, 2)
   const party = state.snapshot.party
   assert.ok(party?.current)
   assert.equal(party.current.reported, 'PLAYING')

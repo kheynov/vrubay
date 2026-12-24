@@ -20,10 +20,14 @@ internal class WebPlayer(context: Context, onReady: () -> Unit) : VideoPlayer {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         settings.allowFileAccess = false
         settings.allowContentAccess = false
         webChromeClient = WebChromeClient()
         webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+                if (request.url.scheme == "http") WebResourceResponse("text/plain", "utf-8", null) else null
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.isForMainFrame
 
@@ -49,12 +53,16 @@ internal class WebPlayer(context: Context, onReady: () -> Unit) : VideoPlayer {
     override fun load(playback: Playback) {
         view.evaluateJavascript("window.vrubay.load(" +
             "${JSONObject.quote(playback.attemptId)},${JSONObject.quote(playback.item.videoId)}," +
-            "${playback.positionMs},${playback.desired == Desired.PLAY})", null)
+            "${playback.positionMs},${playback.desired == Desired.PLAY},${playback.item.isLive})", null)
     }
 
     override fun command(command: Transport) {
         view.evaluateJavascript("window.vrubay.command(" +
-            "${JSONObject.quote(command.attemptId)},'${command.action}',${command.positionMs ?: 0})", null)
+            "${JSONObject.quote(command.attemptId)},'${command.action}',${command.positionMs ?: 0},${JSONObject.quote(command.commandId)})", null)
+    }
+
+    override fun hold() {
+        view.evaluateJavascript("window.vrubay.hold()", null)
     }
 
     override fun stop() {
@@ -69,12 +77,14 @@ internal class WebPlayer(context: Context, onReady: () -> Unit) : VideoPlayer {
             val events = data.getJSONArray("events")
             receive(PlayerSnapshot(
                 data.optString("key"),
-                PlayerView(data.getString("state"), data.getLong("positionMs"),
+                PlayerView(PlayerPhase.valueOf(data.getString("state").uppercase()), data.getLong("positionMs"),
                     data.optLong("durationMs"), data.getString("note")),
                 List(events.length()) { index ->
                     val event = events.getJSONObject(index)
                     PlayerEvent(EventType.valueOf(event.getString("type")), event.getLong("positionMs"))
                 },
+                data.optString("seekId").takeIf { it.isNotBlank() },
+                data.optBoolean("online", true),
             ))
         }
     }

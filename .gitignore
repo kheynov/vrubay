@@ -7,6 +7,10 @@ key.properties
 *.jks
 *.pem
 *.key
+*.p12
+*.pfx
+*.pkcs12
+*.mobileprovision
 .npmrc
 
 # IDEs and generated files
@@ -31,6 +35,9 @@ web/dist/
 # Runtime data and backups
 /data/
 /backend/data/
+/data-v2/
+/backup-*/
+/backend/data-v2/
 *.sqlite*
 *.db
 *.db-shm

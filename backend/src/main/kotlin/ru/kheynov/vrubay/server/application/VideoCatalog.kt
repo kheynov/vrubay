@@ -1,15 +1,11 @@
 package ru.kheynov.vrubay.server.application
 
-import ru.kheynov.vrubay.server.domain.reject
-import ru.kheynov.vrubay.server.domain.videoId
+import ru.kheynov.vrubay.server.data.videoId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-
-@Serializable
-internal data class VideoPreview(val title: String? = null, val channel: String? = null)
+import ru.kheynov.vrubay.protocol.VideoPreview
 
 // Preview and queue share the same bounded cache. Never trust a title from a share intent.
 internal class VideoCatalog(private val lookup: (String) -> VideoPreview) {
@@ -28,9 +24,9 @@ internal class VideoCatalog(private val lookup: (String) -> VideoPreview) {
     }
 }
 
-internal suspend fun Room.resolveTitles(videos: VideoCatalog) {
-    for (id in pendingTitles) {
-        val title = videos.preview(id).title ?: continue
+internal suspend fun PartyEngine.resolveTitles(videos: VideoCatalog) {
+    metadata.consume(::activeState) { id ->
+        val title = videos.preview(id).title ?: return@consume
         currentCoroutineContext().ensureActive()
         applyTitle(id, title)
     }

@@ -14,11 +14,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import ru.kheynov.vrubay.protocol.Item
-import ru.kheynov.vrubay.protocol.Party
-import ru.kheynov.vrubay.BuildConfig
 
 @Composable
-internal fun Waiting(party: Party?, online: Boolean, status: String, last: Item?, open: () -> Unit) {
+internal fun Waiting(origin: String, change: () -> Unit, online: Boolean, status: String, last: Item?) {
     val start = remember { FocusRequester() }
     val pulse = rememberInfiniteTransition(label = "Граммпластинка").animateFloat(
         initialValue = 0f, targetValue = 1f,
@@ -44,11 +42,6 @@ internal fun Waiting(party: Party?, online: Boolean, status: String, last: Item?
                         Label("Подключаемся", 32)
                         Label(status, 17, dim, 2)
                     }
-                    party == null -> {
-                        Label("Вечеринка завершена", 32, lines = 2)
-                        Action("start_party", "Начать вечеринку", Modifier.focusRequester(start), onClick = open)
-                        LaunchedEffect(Unit) { start.requestFocus() }
-                    }
                     else -> {
                         Label("Какой клип включим?", 36, lines = 2)
                         Label("Подключитесь к домашнему Wi-Fi и наведите камеру на QR-код.", 18, dim, 3)
@@ -60,11 +53,14 @@ internal fun Waiting(party: Party?, online: Boolean, status: String, last: Item?
                         }
                     }
                 }
+                Action("change_server", "Сменить сервер",
+                    Modifier.focusRequester(start), onClick = change)
+                LaunchedEffect(Unit) { start.requestFocus() }
             }
             Column(Modifier.fillMaxWidth(.39f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                JoinCode(Modifier.fillMaxWidth().aspectRatio(1f))
-                Label(BuildConfig.PARTY_URL.removePrefix("https://"), 15)
+                JoinCode(origin, Modifier.fillMaxWidth().aspectRatio(1f))
+                Label(origin, 15)
             }
         }
     }

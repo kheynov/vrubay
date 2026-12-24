@@ -11,11 +11,11 @@ class PlaybackTest {
     }
 
     @Test fun playbackTicksAreThrottledButDurationAndPausedSeeksAreImmediate() {
-        val old = PlayerView("playing", position = 1000)
+        val old = PlayerView(PlayerPhase.PLAYING, position = 1000)
         val tick = old.copy(position = 1400)
         assertFalse(tick.shouldReport(old, 400))
         assertTrue(tick.shouldReport(old, 1000))
-        assertTrue(tick.copy(state = "paused").shouldReport(old, 0))
+        assertTrue(tick.copy(state = PlayerPhase.PAUSED).shouldReport(old, 0))
         assertTrue(old.copy(duration = 30000).shouldReport(old, 0))
         assertFalse(old.shouldReport(old, 2000))
     }

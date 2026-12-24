@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The LAN IP is entered at runtime. ServerAddress restricts HTTP to literal private IPv4.
+     The player and artwork use separate, HTTPS-only clients. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <!-- A build-time domain-config cannot express a runtime RFC1918 address. The only
+         cleartext transport is the non-redirecting TvClient, tested in AddressTest. -->
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+</network-security-config>

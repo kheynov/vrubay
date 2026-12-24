@@ -1,6 +1,6 @@
 {
-  "name": "vrubay-share-probe",
-  "version": "0.4.0",
+  "name": "vrubay-web",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -56,7 +56,7 @@ p, .line { color: var(--muted); font-size: 14px }
 p { margin-top: 6px }
 button, input { color: inherit; background: none; font: inherit; border: 0; padding: 0 }
 /* Use each control's own border-radius for painting and hit testing. */
-:where(button, nav a, a.profile, a.archive, a.link) {
+:where(button, nav a, a.profile, a.link) {
   clip-path: border-box;
   -webkit-tap-highlight-color: transparent;
 }
@@ -68,7 +68,7 @@ a.link { width: fit-content }
 button:disabled, fieldset:disabled button { cursor: default; opacity: .48 }
 button:active:not(:disabled) { transform: scale(.97) }
 .input:focus-within { outline: 2px solid var(--lime); outline-offset: 3px }
-:where(button, nav a, a.profile, a.archive, a.link):focus-visible {
+:where(button, nav a, a.profile, a.link):focus-visible {
   outline: 2px solid currentColor; outline-offset: -4px;
 }
 .primary { justify-content: center; gap: 7px; background: var(--lime); border-radius: 14px;
