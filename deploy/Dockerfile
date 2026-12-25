@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jre-jammy
+FROM eclipse-temurin:25-jre-jammy
 WORKDIR /opt/vrubay
 ENV VRUBAY_DB=/data/vrubay.sqlite VRUBAY_BIND=0.0.0.0 VRUBAY_PORT=8080
 USER 1000:1000
